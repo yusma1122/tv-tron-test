@@ -418,33 +418,50 @@ function buildSlideshow(item, dur) {
   // setInterval(function () { if (!wakeLock) requestWake(); }, 30000);
   // requestWake();
 
-/* ---------- Keep-awake: media senyap berulang (cadangan Wake Lock, untuk webOS) ---------- */
-var KEEPAWAKE_SRC = 'assets/silent.mp4'; // ganti ke 'assets/silent.mp4' jika memakai video
-var keepEl = null;
-function startKeepAwake() {
-  if (!keepEl) {
-    var isVideo = /\.(mp4|webm)$/i.test(KEEPAWAKE_SRC);
-    keepEl = document.createElement(isVideo ? 'video' : 'audio');
-    keepEl.src = KEEPAWAKE_SRC;
-    keepEl.loop = true;
-    keepEl.setAttribute('playsinline', '');
-    keepEl.setAttribute('aria-hidden', 'true');
-    if (isVideo) {
-      keepEl.muted = false;
-      keepEl.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;opacity:.02;pointer-events:none;z-index:9999;object-fit:cover';
+/* ---------- Keep-awake: video senyap berulang (cadangan Wake Lock, untuk webOS) ---------- */
+  var KEEPAWAKE_SRC = window.KEEPAWAKE_SRC || 'assets/silent.mp4';
+  var keepEl = null, keepLastT = -1, keepStuck = 0, userActed = false;
+
+  function makeKeep() {
+    if (keepEl) {
+      try { keepEl.pause(); keepEl.removeAttribute('src'); keepEl.load(); } catch (e) { /* abaikan */ }
+      if (keepEl.parentNode) keepEl.parentNode.removeChild(keepEl);
     }
-    document.body.appendChild(keepEl);
+    var v = document.createElement('video');
+    v.src = KEEPAWAKE_SRC;
+    v.loop = true;
+    v.muted = false;
+    v.preload = 'auto';
+    v.setAttribute('playsinline', '');
+    v.setAttribute('aria-hidden', 'true');
+    v.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;opacity:.02;pointer-events:none;z-index:9999;object-fit:cover';
+    document.body.appendChild(v);
+    keepEl = v; keepLastT = -1; keepStuck = 0;
+    var p = v.play(); if (p && p.catch) p.catch(function () { /* menunggu klik berikutnya */ });
   }
-  if (keepEl.paused) {
-    var p = keepEl.play();
-    if (p && p.catch) p.catch(function () { /* menunggu klik berikutnya */ });
+
+  function startKeepAwake() {
+    if (!keepEl) { makeKeep(); return; }
+    if (keepEl.paused) { var p = keepEl.play(); if (p && p.catch) p.catch(function () {}); }
   }
-}
-['click', 'keydown', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, startKeepAwake); });
-document.addEventListener('fullscreenchange', startKeepAwake);
-document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') startKeepAwake(); });
-setInterval(startKeepAwake, 30000);
-startKeepAwake();
+
+  ['click', 'keydown', 'touchstart'].forEach(function (ev) {
+    document.addEventListener(ev, function () { userActed = true; startKeepAwake(); });
+  });
+  document.addEventListener('fullscreenchange', startKeepAwake);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') startKeepAwake(); });
+
+  // Penjaga: kalau video macet, error, berhenti, atau selesai, bangun ulang elemennya
+  setInterval(function () {
+    if (!keepEl || !userActed) return;
+    var t = keepEl.currentTime;
+    var bad = keepEl.error || keepEl.ended || keepEl.paused || (t === keepLastT);
+    keepLastT = t;
+    keepStuck = bad ? keepStuck + 1 : 0;
+    if (keepStuck >= 3) makeKeep();
+  }, 10000);
+
+  startKeepAwake();
 
   /* ---------- Mulai ---------- */
   function boot() {
